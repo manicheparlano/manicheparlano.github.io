@@ -542,7 +542,7 @@ function setAnswer(t){$('answer').textContent=t;$('answer').classList.remove('em
 if(NATIVE&&PL.SpeechRecognition){
   const R=PL.SpeechRecognition;let last='';
   const fin=()=>{const t=last.trim();last='';$('interim').textContent=listening?'Sto ascoltando…':'';if(t){setAnswer(t.charAt(0).toUpperCase()+t.slice(1));addLog('v',$('answer').textContent)}};
-  const go=()=>R.start({language:'it-IT',partialResults:true,popup:false,maxResults:1}).catch(()=>{});
+  const go=()=>{if(!listening)return;R.start({language:'it-IT',partialResults:true,popup:false,maxResults:1}).catch(()=>{})};
   R.addListener('partialResults',d=>{if(d&&d.matches&&d.matches[0]){last=d.matches[0];$('interim').textContent=last}});
   R.addListener('listeningState',d=>{if(d.status==='stopped'){fin();if(listening)setTimeout(go,250)}});
   $('micBtn').onclick=async()=>{
