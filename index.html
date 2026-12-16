@@ -216,6 +216,8 @@ td.n{text-align:right;white-space:nowrap}
 <style>
 #full{position:fixed;inset:0;background:var(--ind);color:#fff;display:grid;place-items:center;padding:6vw;z-index:9;font-size:clamp(36px,7vw,96px);font-weight:700;text-align:center;line-height:1.1}
 #full[hidden],[hidden]{display:none!important}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,30px);opacity:0;transition:.25s;background:#191533;color:#fff;padding:12px 18px;border-radius:12px;max-width:min(92vw,520px);z-index:20;font-size:16px;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
 #full button{position:fixed;top:16px;right:16px;background:#fff;color:var(--ind)}
 </style>
 <style>
@@ -235,9 +237,17 @@ td.n{text-align:right;white-space:nowrap}
 const $=id=>document.getElementById(id);
 const KEY='mcp_segni_v1';
 const CAP=window.Capacitor,NATIVE=!!(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform()),PL=NATIVE?CAP.Plugins:{};
+const MAXEX=60; // esempi tenuti per ogni segno: bastano e la memoria non si riempie
+const r3=v=>Math.round(v*1000)/1000;
+const okEx=e=>Array.isArray(e)&&(e[0]===1||e[0]===2)&&(e.length===61||e.length===123)&&e.every(v=>typeof v==='number'&&isFinite(v));
+function cleanSigns(o){const out={};if(o&&typeof o==='object')for(const [w,ex] of Object.entries(o)){const k=String(w).trim().slice(0,40);if(!k||!Array.isArray(ex))continue;const good=ex.filter(okEx).map(e=>e.map(r3));if(good.length)out[k]=(out[k]||[]).concat(good).slice(-MAXEX)}return out}
 let signs={}; // {parola:[feature arrays]}
-try{signs=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){signs={}}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(signs))}catch(e){}};
+try{signs=cleanSigns(JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){signs={}}
+let saveWarned=false;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(signs));return true}catch(e){if(!saveWarned){saveWarned=true;toast('Memoria piena: non riesco a salvare altri segni. Elimina qualche parola che non usi.')}return false}};
+function addExamples(w,ex){signs[w]=(signs[w]||[]).concat(ex.map(e=>e.map(r3))).slice(-MAXEX);save()}
+let toastT=0;
+function toast(t){let el=document.getElementById('toast');if(!el){el=document.createElement('div');el.id='toast';el.setAttribute('role','status');document.body.appendChild(el)}el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),5000)}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- schede ---------- */
@@ -248,7 +258,8 @@ function showTab(t){
   tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
   ['conv','teach','help'].forEach(s=>$(s).hidden=s!==t);
   const target=t==='teach'?camBox2:camBox;
-  camNodes.forEach(n=>target.appendChild(n));
+  if(!target.contains(video))camNodes.forEach(n=>target.appendChild(n));
+  if(running&&video.paused)video.play().catch(()=>{});
   if(t==='teach'){camBox2.className='cam'}
   if(t==='teach'&&!running)startCam();
 }
@@ -343,14 +354,14 @@ function motionLetter(){
   const cnt=(arr,L)=>arr.filter(x=>x.L===L).length;
   // J: I ferma, poi il mignolo disegna un uncino (la direzione cambia)
   const pb=smooth(h,'b'),sb=pb.slice(0,6),mb=pb.slice(5);
-  if(cnt(still,'I')>=4&&cnt(mov,'I')>=mov.length*.6&&plen(sb)<.4&&plen(mb)>.7&&Math.hypot(mb[mb.length-1][0]-mb[0][0],mb[mb.length-1][1]-mb[0][1])>.35){
+  if(cnt(still,'I')>=4&&cnt(mov,'I')>=mov.length-2&&mov.slice(-2).every(x=>x.L==='I')&&plen(sb)<.4&&plen(mb)>.7&&Math.hypot(mb[mb.length-1][0]-mb[0][0],mb[mb.length-1][1]-mb[0][1])>.35){
     const k=Math.floor(mb.length/2),v1=[mb[k][0]-mb[0][0],mb[k][1]-mb[0][1]],v2=[mb[mb.length-1][0]-mb[k][0],mb[mb.length-1][1]-mb[k][1]];
     const c=(v1[0]*v2[0]+v1[1]*v2[1])/((Math.hypot(...v1)*Math.hypot(...v2))||1e-6);
     if(c<.8)return 'J';
   }
   // Z: D ferma, poi l'indice disegna una Z (almeno due cambi di direzione)
   const pa=smooth(h,'a'),sa=pa.slice(0,6),ma=pa.slice(5);
-  if(cnt(still,'D')>=4&&cnt(mov,'D')>=mov.length*.5&&plen(sa)<.4&&plen(ma)>1){
+  if(cnt(still,'D')>=4&&cnt(mov,'D')>=mov.length-2&&mov.slice(-2).every(x=>x.L==='D')&&plen(sa)<.4&&plen(ma)>1){
     let ch=0,prev=0;
     for(let j=2;j<ma.length;j++){const dx=ma[j][0]-ma[j-2][0],sg=Math.abs(dx)>.1?Math.sign(dx):0;if(sg&&prev&&sg!==prev)ch++;if(sg)prev=sg}
     if(ch>=2)return 'Z';
@@ -377,7 +388,7 @@ const moving=()=>hist.length>=6&&pathLen(hist.slice(-6),'a')>.35;
 const C=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const cv=$('canvas'),cx=cv.getContext('2d'),video=$('video');
 function draw(res){
-  cv.width=video.videoWidth||640;cv.height=video.videoHeight||480;
+  const W=video.videoWidth||640,H=video.videoHeight||480;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
   cx.clearRect(0,0,cv.width,cv.height);
   (res.multiHandLandmarks||[]).forEach((lm,h)=>{
     cx.strokeStyle=h?'#9f95ff':'#ff8a6e';cx.lineWidth=Math.max(3,cv.width/180);cx.lineCap='round';
@@ -426,7 +437,8 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
 try{const sm=localStorage.getItem('mcp_mode');if(sm){const b=document.querySelector('[data-mode="'+sm+'"]');if(b)b.click()}}catch(e){}
 
 /* ---------- ciclo di riconoscimento ---------- */
-let lastAt=0,locked=null,noHand=0,recording=null,offN=0,cool=0,votes=[],recentF=[],lastF=null,lastTok=null;
+let frameMs=33,lastFrameAt=0,lastAt=0,lastHandAt=0,committedGap=false,spokenGap=false,locked=null,noHand=0,recording=null,offN=0,cool=0,votes=[],recentF=[],lastF=null,lastTok=null;
+function resetLive(){votes=[];locked=null;hist=[];motionCancel();lastHandAt=0;$('hold').style.width='0';$('guess').innerHTML='Segno: <b>–</b>';$('seen').textContent='Mani: –';$('diag').textContent='Dita: –'}
 function accept(tok){
   if(tok.length===1)spell+=tok.toUpperCase();
   else{commitWord();words.push(tok)}
@@ -445,13 +457,15 @@ function onResults(res){
   const f=features(res);
   if(recording){if(f)recording.push(f);return}
   if(!f){
-    noHand++;votes=[];locked=null;hist=[];motionCancel();$('hold').style.width='0';
-    $('guess').innerHTML='Segno: <b>–</b>';
-    if(noHand===20)commitWord();
-    if(noHand===60&&$('autoSpeak').checked)sayPhrase();
+    noHand++;lastFrameAt=0;votes=[];locked=null;hist=[];motionCancel();$('hold').style.width='0';
+    $('guess').innerHTML='Segno: <b>–</b>';$('diag').textContent='Dita: –';
+    const gap=Date.now()-lastHandAt;
+    if(lastHandAt&&gap>700&&!committedGap){committedGap=true;commitWord()}
+    if(lastHandAt&&gap>2000&&!spokenGap){spokenGap=true;if($('autoSpeak').checked)sayPhrase()}
     return;
   }
-  noHand=0;if(cool>0)cool--;
+  {const now=performance.now();if(lastFrameAt){const d=Math.min(250,Math.max(10,now-lastFrameAt));frameMs=frameMs*.9+d*.1}lastFrameAt=now}
+  noHand=0;lastHandAt=Date.now();committedGap=false;spokenGap=false;if(cool>0)cool--;
   recentF.push(f);if(recentF.length>24)recentF.shift();
   // 1) segni e lettere insegnati da te (hanno la precedenza)
   const r=Object.keys(signs).length?classify(f):null;
@@ -474,13 +488,14 @@ function onResults(res){
     w=letter;
   }
   // 3) voto: vince la lettera vista più spesso negli ultimi 12 fotogrammi
-  votes.push(moving()?null:w);if(votes.length>12)votes.shift();
+  const fr=n=>Math.max(4,Math.min(12,Math.round(n/frameMs))); // da millisecondi a fotogrammi
+  votes.push(moving()?null:w);while(votes.length>fr(400)+3)votes.shift();
   const [top,cnt]=topVote();
   const isL=top&&top.length===1;
   $('guess').innerHTML=(w&&w.length===1?'Lettera: ':'Segno: ')+'<b>'+(w?esc(w):'non lo riconosco')+'</b>';
   if(!w){offN++;if(offN>=8)locked=null}else offN=0;
   if(top&&top===locked){$('hold').style.width='100%';return}
-  const need=isL?(top==='I'||top==='D'?10:8):9;
+  const need=isL?(top==='I'||top==='D'?fr(330):fr(260)):fr(300);
   $('hold').style.width=top?Math.min(100,cnt/need*100)+'%':'0';
   if(top&&cool===0&&cnt>=need)accept(top);
 }
@@ -494,44 +509,62 @@ $('fix').onclick=e=>{
   if(spell&&lastTok&&lastTok.length===1)spell=spell.slice(0,-1)+L;else spell+=L;
   renderPhrase();
   if(lastF&&lastF.length&&L!=='J'&&L!=='Z'){
-    signs[L]=(signs[L]||[]).concat(lastF).slice(-120);save();renderList();
+    addExamples(L,lastF);renderList();
     $('fixNote').textContent='Corretta in «'+L+'». Da ora riconosco meglio la tua '+L+'.';
   }else $('fixNote').textContent='Corretta in «'+L+'».';
   lastTok=L;
 };
 
 /* ---------- fotocamera ---------- */
-let running=false,hands=null,busy=false;
+let running=false,starting=false,hands=null,busy=false,wakeLock=null,resumeCam=false;
+async function keepAwake(){try{if('wakeLock' in navigator&&!wakeLock){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}}catch(e){}}
+function camDeniedMsg(){return NATIVE?'<div><b>Non posso usare la fotocamera.</b><br>Consentila in Impostazioni → App → Mani che Parlano → Autorizzazioni, poi riprova.</div>':'<div><b>Non posso usare la fotocamera.</b><br>Consenti l’accesso nelle impostazioni del browser (icona della fotocamera nella barra degli indirizzi) e riprova.</div>'}
 async function startCam(){
-  if(running)return;
+  if(running||starting)return;
+  starting=true;
+  try{await startCamInner()}finally{starting=false}
+}
+async function startCamInner(){
   if(typeof Hands==='undefined'){$('camMsg').innerHTML='<div><b>Non riesco a caricare il riconoscimento delle mani.</b><br>Chiudi e riapri l’app (o ricarica la pagina).</div>';return}
   $('camMsg').innerHTML='<div>Accendo la fotocamera…<br><small>Se il browser lo chiede, premi «Consenti».</small></div>';
   try{
-    const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720},facingMode:'user'},audio:false});
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');
+    const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false});
     video.srcObject=st;await video.play();
+    st.getVideoTracks().forEach(t=>t.onended=()=>{if(running){stopCam();$('camMsg').innerHTML='<div><b>La fotocamera si è interrotta.</b><br>Forse la sta usando un’altra app. Premi «Accendi fotocamera» per riprovare.</div>'}});
   }catch(e){
-    $('camMsg').innerHTML='<div><b>Non posso usare la fotocamera.</b><br>Consenti l\'accesso nelle impostazioni del browser (icona della fotocamera nella barra degli indirizzi) e riprova.</div>';return;
+    $('camMsg').innerHTML=camDeniedMsg();return;
   }
-  hands=new Hands({locateFile:f=>'mediapipe/'+f});
-  hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
-  hands.onResults(r=>{busy=false;if($('camMsg').style.display!=='none')$('camMsg').style.display='none';onResults(r)});
-  $('camMsg').innerHTML='<div>Carico il riconoscimento delle mani…</div>';
-  running=true;$('camBtn').textContent='Spegni fotocamera';
+  if(!hands){
+    hands=new Hands({locateFile:f=>'mediapipe/'+f});
+    hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
+    hands.onResults(r=>{if(!running)return;if($('camMsg').style.display!=='none')$('camMsg').style.display='none';try{onResults(r)}catch(e){console.error(e)}});
+    $('camMsg').innerHTML='<div>Carico il riconoscimento delle mani…</div>';
+  }
+  running=true;busy=false;$('camBtn').textContent='Spegni fotocamera';keepAwake();
   const loop=async()=>{
     if(!running)return;
-    if(!busy&&video.readyState>=2){busy=true;try{await hands.send({image:video})}catch(e){busy=false}}
+    if(!busy&&video.readyState>=2&&!video.paused){busy=true;try{await hands.send({image:video})}catch(e){}finally{busy=false}}
+    else if(video.paused&&video.srcObject)video.play().catch(()=>{});
     requestAnimationFrame(loop);
   };loop();
 }
 function stopCam(){
-  running=false;
+  running=false;resetLive();
+  if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
   if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null}
   cx.clearRect(0,0,cv.width,cv.height);
   $('camMsg').style.display='';$('camMsg').innerHTML='<div><b>La fotocamera è spenta</b><br>Premi «Accendi fotocamera» per iniziare.</div>';
   $('camBtn').textContent='Accendi fotocamera';
 }
 $('camBtn').onclick=()=>running?stopCam():startCam();
-$('sens').oninput=e=>$('sensV').textContent=e.target.value;
+// uscendo dall'app (o cambiando scheda del browser) la fotocamera si spegne, e si riaccende al ritorno
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(running){resumeCam=true;stopCam()}}
+  else{if(resumeCam){resumeCam=false;startCam()}else if(running)keepAwake()}
+});
+$('sens').oninput=e=>{$('sensV').textContent=e.target.value;try{localStorage.setItem('mcp_sens',e.target.value)}catch(err){}};
+try{const sv=localStorage.getItem('mcp_sens');if(sv&&+sv>=.6&&+sv<=3){$('sens').value=sv;$('sensV').textContent=sv}}catch(e){}
 try{if(localStorage.getItem('mcp_jz')==='0')$('jzOn').checked=false}catch(e){}
 $('jzOn').onchange=e=>{try{localStorage.setItem('mcp_jz',e.target.checked?'1':'0')}catch(err){}};
 
@@ -542,7 +575,8 @@ function setAnswer(t){$('answer').textContent=t;$('answer').classList.remove('em
 if(NATIVE&&PL.SpeechRecognition){
   const R=PL.SpeechRecognition;let last='';
   const fin=()=>{const t=last.trim();last='';$('interim').textContent=listening?'Sto ascoltando…':'';if(t){setAnswer(t.charAt(0).toUpperCase()+t.slice(1));addLog('v',$('answer').textContent)}};
-  const go=()=>{if(!listening)return;R.start({language:'it-IT',partialResults:true,popup:false,maxResults:1}).catch(()=>{})};
+  let fails=0;
+  const go=()=>{if(!listening)return;R.start({language:'it-IT',partialResults:true,popup:false,maxResults:1}).then(()=>{fails=0}).catch(()=>{fin();if(!listening)return;fails++;if(fails>8){listening=false;$('micBtn').textContent='🎤 Ascolta';$('interim').textContent='Il riconoscimento vocale non risponde. Riprova tra poco.';return}setTimeout(go,400)})};
   R.addListener('partialResults',d=>{if(d&&d.matches&&d.matches[0]){last=d.matches[0];$('interim').textContent=last}});
   R.addListener('listeningState',d=>{if(d.status==='stopped'){fin();if(listening)setTimeout(go,250)}});
   $('micBtn').onclick=async()=>{
@@ -555,24 +589,31 @@ if(NATIVE&&PL.SpeechRecognition){
 }
 else if(!SR){$('micBtn').disabled=true;$('micBtn').title='Questo browser non trascrive la voce: usa Chrome, Edge o Safari'}
 else{
-  rec=new SR();rec.lang='it-IT';rec.continuous=true;rec.interimResults=true;
+  const ANDR=/Android/i.test(navigator.userAgent); // su Chrome Android la modalità continua ripete le frasi
+  rec=new SR();rec.lang='it-IT';rec.continuous=!ANDR;rec.interimResults=true;let errs=0;
   rec.onresult=e=>{
     let fin='',tmp='';
     for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else tmp+=r[0].transcript}
     $('interim').textContent=tmp;
     if(fin.trim()){const t=fin.trim();setAnswer(t.charAt(0).toUpperCase()+t.slice(1));addLog('v',$('answer').textContent)}
   };
-  rec.onend=()=>{if(listening){try{rec.start()}catch(e){}}};
-  rec.onerror=e=>{if(e.error==='not-allowed'){listening=false;$('micBtn').textContent='🎤 Ascolta';$('interim').textContent='Microfono non consentito: abilitalo nelle impostazioni del browser.'}};
+  rec.onend=()=>{if(listening)setTimeout(()=>{if(listening){try{rec.start()}catch(e){}}},errs?600:150)};
+  rec.onstart=()=>{if(errs<99)errs=Math.max(0,errs-1)};
+  rec.onerror=e=>{
+    if(e.error==='no-speech'||e.error==='aborted')return;
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;$('micBtn').textContent='🎤 Ascolta';$('interim').textContent='Microfono non consentito: abilitalo nelle impostazioni del browser.';return}
+    errs+=2;if(errs>8){listening=false;$('micBtn').textContent='🎤 Ascolta';$('interim').textContent=e.error==='network'?'Per «Ascolta» nel browser serve internet.':'Il riconoscimento vocale non risponde. Riprova tra poco.'}
+  };
   $('micBtn').onclick=()=>{
     listening=!listening;
-    if(listening){try{rec.start()}catch(e){}$('micBtn').textContent='⏹ Smetti di ascoltare';$('interim').textContent='Sto ascoltando…'}
+    if(listening){errs=0;try{rec.start()}catch(e){}$('micBtn').textContent='⏹ Smetti di ascoltare';$('interim').textContent='Sto ascoltando…'}
     else{rec.stop();$('micBtn').textContent='🎤 Ascolta';$('interim').textContent=''}
   };
 }
 $('typeForm').onsubmit=e=>{e.preventDefault();const t=$('typeIn').value.trim();if(!t)return;setAnswer(t);addLog('v',t);$('typeIn').value=''};
 $('fullBtn').onclick=()=>{$('fullTxt').textContent=$('answer').classList.contains('empty')?'…':$('answer').textContent;$('full').hidden=false};
-$('fullClose').onclick=()=>$('full').hidden=true;
+$('full').onclick=()=>$('full').hidden=true;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('full').hidden=true});
 
 /* ---------- insegna ---------- */
 const SUG=['Ciao','Grazie','Sì','No','Aiuto','Per favore','Non capisco','Dove','Bagno','Acqua','Dottore','Documento','Aspetta','Scusa','Io','Tu'];
@@ -584,20 +625,20 @@ function renderList(){
 }
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.del){if(b.dataset.sure){delete signs[b.dataset.del];save();renderList()}else{b.dataset.sure=1;b.textContent='Sicuro?';b.classList.replace('b3','b2')}}
+  if(b.dataset.del){if(b.dataset.sure){delete signs[b.dataset.del];saveWarned=false;save();renderList()}else{b.dataset.sure=1;b.textContent='Sicuro?';b.classList.replace('b3','b2')}}
   if(b.dataset.more){$('word').value=b.dataset.more;record()}
 };
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function recordWord(w,secs=2600){
   if(w.length===1)w=w.toUpperCase();
-  if(!running){await startCam();await wait(1500)}
+  if(!running){await startCam();if(!running)return -1;await wait(1500)}
   for(const n of [3,2,1]){$('countdown').textContent=n;await wait(700)}
   $('countdown').textContent='Registro…';recording=[];
   await wait(secs);
   const got=recording;recording=null;
   const good=got.filter((f,i)=>i%2===0);
   if(good.length<8){$('countdown').textContent='';return 0}
-  signs[w]=(signs[w]||[]).concat(good).slice(-120);save();renderList();
+  addExamples(w,good);renderList();
   $('countdown').textContent='✓ '+w;setTimeout(()=>{if($('countdown').textContent==='✓ '+w)$('countdown').textContent=''},1500);
   return good.length;
 }
@@ -605,7 +646,7 @@ async function record(){
   const w=$('word').value.trim();if(!w||recording||calib)return;
   $('recBtn').disabled=true;
   const k=await recordWord(w);
-  $('recNote').textContent=k?'Fatto! Ho imparato «'+w+'» ('+k+' esempi). Per renderlo più sicuro, registralo un\'altra volta con «+ esempi».':'Non ho visto bene le mani. Mettiti più vicino alla luce e riprova.';
+  $('recNote').textContent=k<0?'La fotocamera non è attiva: consentila e riprova.':k?'Fatto! Ho imparato «'+w+'» ('+k+' esempi). Per renderlo più sicuro, registralo un\'altra volta con «+ esempi».':'Non ho visto bene le mani. Mettiti più vicino alla luce e riprova.';
   $('recBtn').disabled=false;
 }
 
@@ -623,10 +664,12 @@ async function runCalib(){
     calSkip=false;await wait(1400);
     if(calStop)break;if(calSkip)continue;
     let k=await recordWord(L,1800);
+    if(k<0){$('calD').textContent='La fotocamera non è attiva: consentila e premi di nuovo «Inizia la calibrazione».';break}
     if(!k&&!calStop){$('calD').textContent='Non ho visto bene la mano: riproviamo';k=await recordWord(L,1800)}
     if(k)done++;
   }
   calib=false;$('calStart').hidden=false;$('calCtl').hidden=true;
+  if(!running&&!done)return;
   $('calL').textContent='✓';$('calD').textContent='Calibrazione finita: '+done+' lettere imparate sulla tua mano. Provale in «Conversazione».';$('calP').textContent='';
 }
 $('calStart').onclick=runCalib;
@@ -645,12 +688,13 @@ $('expBtn').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='segni-mani-che-parlano.json';a.click();
 };
 $('impIn').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
-  try{const d=JSON.parse(await f.text());for(const [w,ex] of Object.entries(d))if(Array.isArray(ex))signs[w]=(signs[w]||[]).concat(ex);save();renderList();$('recNote').textContent='Segni caricati.'}
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const d=cleanSigns(JSON.parse(await f.text()));const ks=Object.keys(d);if(!ks.length)throw 0;for(const w of ks)addExamples(w,d[w]);renderList();$('recNote').textContent='Segni caricati: '+ks.length+'.'}
   catch(err){$('recNote').textContent='Questo file non contiene segni validi.'}
 };
 const ALFA=[['A','Pugno chiuso, pollice dritto accanto all\'indice'],['B','Quattro dita dritte e unite, pollice piegato sul palmo'],['C','Mano curva a forma di C'],['D','Indice dritto, le altre dita chiuse a toccare il pollice'],['E','Dita piegate con le punte sul pollice'],['G','Indice teso in orizzontale'],['H','Indice e medio tesi in orizzontale'],['I','Mignolo dritto, il resto chiuso'],['J','Fai la I, tienila ferma un attimo, poi disegna un uncino con il mignolo'],['K','Indice e medio dritti, pollice in mezzo'],['L','Indice in su e pollice di lato, a L'],['O','Le dita a cerchio, punta dell\'indice sul pollice'],['P','Indice e medio rivolti in basso'],['Q','Indice rivolto in basso'],['R','Indice e medio incrociati'],['S','Pugno chiuso, pollice davanti alle dita'],['U','Indice e medio dritti e uniti'],['V','Indice e medio dritti e aperti'],['W','Indice, medio e anulare dritti'],['X','Indice a uncino'],['Y','Pollice e mignolo aperti'],['Z','Fai la D, tienila ferma un attimo, poi disegna una Z con l\'indice']];
 $('alfa').innerHTML=ALFA.map(([l,t])=>'<tr><td><b style="font-size:22px">'+l+'</b></td><td>'+esc(t)+'</td></tr>').join('');
+if(Object.keys(signs).length)save();
 renderList();renderPhrase();
 if('speechSynthesis' in window)speechSynthesis.getVoices();
 }
