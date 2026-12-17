@@ -168,17 +168,18 @@ td.n{text-align:right;white-space:nowrap}
       <div class="cam" id="camBox2"></div>
       <div class="count" id="countdown" aria-live="assertive"></div>
       <p class="note" id="recNote">Scrivi la parola, premi «Registra il segno» e tieni il segno davanti alla fotocamera. Muovi un po' le mani mentre registra: avvicinati, allontanati, ruota appena il polso. Così l'app impara meglio.</p>
+      <div class="calbox" style="margin-top:12px">
+        <h2>Calibra l'alfabeto sulla tua mano</h2>
+        <div class="calrow"><div class="calL" id="calL">ABC</div><div><div id="calD">L'app ti chiede le lettere una per una (circa 2 minuti). Fai ogni lettera davanti alla fotocamera quando parte il conto alla rovescia.</div><div class="note" id="calP"></div></div></div>
+        <div class="row"><button class="b2" id="calStart">Inizia la calibrazione</button><span id="calCtl" hidden><button class="b3" id="calSkipB">Salta questa lettera</button> <button class="b3" id="calStopB">Ferma</button></span></div>
+      </div>
+
     </div>
     <div class="card">
       <h2>Parola o frase del segno</h2>
       <form class="row" id="recForm" style="margin-top:0"><input type="text" id="word" placeholder="Es. Grazie" aria-label="Parola del segno" required><button class="b2" id="recBtn">Registra il segno</button></form>
       <p class="note">Parole utili per cominciare (toccane una):</p>
       <div class="chips" id="chips"></div>
-      <div class="calbox">
-        <h2>Calibra l'alfabeto sulla tua mano</h2>
-        <div class="calrow"><div class="calL" id="calL">ABC</div><div><div id="calD">L'app ti chiede le lettere una per una (circa 2 minuti). Fai ogni lettera davanti alla fotocamera quando parte il conto alla rovescia.</div><div class="note" id="calP"></div></div></div>
-        <div class="row"><button class="b2" id="calStart">Inizia la calibrazione</button><span id="calCtl" hidden><button class="b3" id="calSkipB">Salta questa lettera</button> <button class="b3" id="calStopB">Ferma</button></span></div>
-      </div>
       <h2 style="margin-top:18px">Segni imparati</h2>
       <table><thead><tr><th>Segno</th><th class="n">Esempi</th><th></th></tr></thead><tbody id="list"></tbody></table>
       <div class="row">
@@ -456,6 +457,7 @@ function onResults(res){
   $('seen').textContent='Mani: '+(n||'nessuna');
   const f=features(res);
   if(recording){if(f)recording.push(f);return}
+  if($('conv').hidden){$('hold').style.width='0';return} // fuori dalla conversazione non scrive e non parla
   if(!f){
     noHand++;lastFrameAt=0;votes=[];locked=null;hist=[];motionCancel();$('hold').style.width='0';
     $('guess').innerHTML='Segno: <b>–</b>';$('diag').textContent='Dita: –';
